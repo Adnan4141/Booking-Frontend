@@ -1,0 +1,142 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum ResourceKind {
+  ROOM
+  PICNIC_SPOT
+  PARTY_VENUE
+  RESORT_VENUE
+}
+
+enum CatalogStatus {
+  AVAILABLE
+  OCCUPIED
+  MAINTENANCE
+}
+
+enum PriceUnit {
+  PER_NIGHT
+  PER_SESSION
+  PER_EVENT
+}
+
+enum Role {
+  ADMIN
+  STAFF
+  GUEST
+}
+
+/// Bookable catalog item (rooms, picnic spots, party venues).
+model Resource {
+  id          String         @id
+  kind        ResourceKind
+  slug        String?        @unique
+  name        String
+  description String?
+  imageUrl    String
+  imageAlt    String
+  basePrice   Float
+  priceUnit   PriceUnit
+  status      CatalogStatus  @default(AVAILABLE)
+  isActive    Boolean        @default(true)
+  metadata    Json
+
+  // Structured metadata (replaces untyped JSON fields)
+  tier          String?
+  guestCount    Int?
+  guestLabel    String?
+  featureIcon   String?
+  featureLabel  String?
+  capacityLabel String?
+  blurb         String?
+
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  holds       Hold[]
+  bookings    Booking[]
+
+  @@index([kind, isActive])
+}
+
+/// Short-lived hold on an interval [startAt, endAt).
+model Hold {
+  id         String   @id @default(cuid())
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  sessionId  String
+  startAt    DateTime
+  endAt      DateTime
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([resourceId, startAt, endAt])
+  @@index([resourceId, expiresAt])
+  @@index([sessionId, expiresAt])
+}
+
+/// Confirmed booking on the same interval.
+model Booking {
+  id         String   @id @default(cuid())
+  resourceId String
+  resource   Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  startAt    DateTime
+  endAt      DateTime
+  guestEmail String
+  createdAt  DateTime @default(now())
+
+  @@index([resourceId, startAt, endAt])
+}
+
+// --- Auth.js (NextAuth) + RBAC ---
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  role          Role      @default(GUEST)
+  passwordHash  String?
+  accounts      Account[]
+  sessions      Session[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
